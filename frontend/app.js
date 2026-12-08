@@ -1,4 +1,5 @@
-const API_URL = 'http://localhost:8080/api/products';
+const API_URL = 'http://localhost:8081/api/products';
+const token = localStorage.getItem('jwtToken');
 const tableBody = document.getElementById('productTableBody');
 const productForm = document.getElementById('productForm');
 const productIdInput = document.getElementById('productId');
@@ -9,14 +10,39 @@ const submitButton = document.getElementById('submitButton');
 const cancelEditButton = document.getElementById('cancelEditButton');
 let editingId = null;
 
+async function requestApi(url, options = {}) {
+    const headers = new Headers(options.headers || {});
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+
+    const response = await fetch(url, { ...options, headers });
+    if (response.status === 401) {
+        localStorage.removeItem('jwtToken');
+        window.location.replace('login.html');
+        throw new Error('Sesi login tidak valid atau sudah berakhir.');
+    }
+    if (response.ok) {
+        return response.status === 204 ? null : response.json();
+    }
+
+    let message = `Permintaan gagal (HTTP ${response.status}).`;
+    try {
+        const body = await response.json();
+        if (typeof body.error === 'string') {
+            message = body.error;
+        } else {
+            const validationMessages = Object.values(body)
+                .filter(value => typeof value === 'string');
+            if (validationMessages.length > 0) message = validationMessages.join(' ');
+        }
+    } catch {
+        // Non-JSON errors retain their HTTP status message.
+    }
+    throw new Error(message);
+}
+
 async function loadProducts() {
     try {
-        const response = await fetch(API_URL);
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-        }
-
-        const products = await response.json();
+        const products = await requestApi(API_URL);
         tableBody.replaceChildren();
 
         if (products.length === 0) {
@@ -81,14 +107,7 @@ async function deleteProduct(id) {
     }
 
     try {
-        const response = await fetch(`${API_URL}/${encodeURIComponent(id)}`, {
-            method: 'DELETE'
-        });
-
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-        }
-
+        await requestApi(`${API_URL}/${encodeURIComponent(id)}`, { method: 'DELETE' });
         await loadProducts();
     } catch (error) {
         alert(`Gagal menghapus produk: ${error.message}`);
@@ -109,17 +128,12 @@ productForm.addEventListener('submit', async event => {
         : API_URL;
 
     try {
-        const response = await fetch(url, {
+        const savedProduct = await requestApi(url, {
             method: editingId ? 'PUT' : 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(productData)
         });
 
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}. Periksa data yang dikirim.`);
-        }
-
-        const savedProduct = await response.json();
         resetForm();
         alert(`Produk ${savedProduct.name} berhasil disimpan.`);
         await loadProducts();
@@ -130,4 +144,13 @@ productForm.addEventListener('submit', async event => {
 
 cancelEditButton.addEventListener('click', resetForm);
 document.getElementById('refreshButton').addEventListener('click', loadProducts);
-loadProducts();
+document.getElementById('logoutButton').addEventListener('click', () => {
+    localStorage.removeItem('jwtToken');
+    window.location.replace('login.html');
+});
+
+if (token) {
+    loadProducts();
+} else {
+    window.location.replace('login.html');
+}
