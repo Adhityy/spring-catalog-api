@@ -1,0 +1,11 @@
+.git
+.github
+.mvn
+.postman
+frontend
+postman
+src
+submission
+*.md
+target/*
+!target/*.jar
